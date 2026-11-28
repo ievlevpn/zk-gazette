@@ -683,22 +683,32 @@ def build_articles(
                 }
             )
     if len(chosen) < 4 and rss_candidates:
-        # Deterministic diverse fallback: 1 from each source first.
-        seen_src: set[str] = {c.get("source", "") for c in chosen if c.get("source")}
-        for a in rss_candidates:
-            if any(c["id"] == a["id"] for c in chosen):
-                continue
-            if a["source"] not in seen_src:
-                seen_src.add(a["source"])
-                chosen.append(dict(a))
-            if len(chosen) >= 4:
-                break
-        if len(chosen) < 4:
-            for a in rss_candidates:
-                if all(c["id"] != a["id"] for c in chosen):
+        # Deterministic diverse fallback: prefer unseen articles (newest first, 1 per source),
+        # only falling back to previously seen items if fewer than 4 unseen candidates exist.
+        unseen = sorted(
+            [a for a in rss_candidates if a["id"] not in seen_articles],
+            key=lambda a: a.get("date") or "",
+            reverse=True,
+        )
+        seen_fallback = [a for a in rss_candidates if a["id"] in seen_articles]
+        for pool in (unseen, seen_fallback):
+            seen_src: set[str] = {c.get("source", "") for c in chosen if c.get("source")}
+            for a in pool:
+                if any(c["id"] == a["id"] for c in chosen):
+                    continue
+                if a["source"] not in seen_src:
+                    seen_src.add(a["source"])
                     chosen.append(dict(a))
                 if len(chosen) >= 4:
                     break
+            if len(chosen) < 4:
+                for a in pool:
+                    if all(c["id"] != a["id"] for c in chosen):
+                        chosen.append(dict(a))
+                    if len(chosen) >= 4:
+                        break
+            if len(chosen) >= 4:
+                break
 
     if chosen and not any(c.get("lead") for c in chosen):
         chosen[0]["lead"] = True
