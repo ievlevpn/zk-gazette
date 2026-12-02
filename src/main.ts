@@ -226,13 +226,15 @@ function short(s: string, max = 46): string {
 type Block = zk.ui.Block;
 type Child = zk.ui.Child;
 
-const wideLayout = () => zk.display.width >= 1500;
-const landscapeBroadsheet = () => zk.display.landscape && zk.display.width >= 2000;
+const wideLayout = () => zk.display.width >= 1300;
+const compactWidth = () => zk.display.width < 1150;
+const landscapeBroadsheet = () => zk.display.landscape && zk.display.width >= 1800;
+const widgetPad = (): zk.ui.Gap => (compactWidth() || (wideLayout() && zk.display.width < 1500) ? "small" : "medium");
 const label = (text: string) => zk.ui.text(text, { style: "label", caps: true });
 
-function pill(text: string, width: zk.ui.Percent = "14%", tone: "ink" | "light" = "ink"): Block {
+function pill(text: string, width: zk.ui.Width = "auto", tone: "ink" | "light" = "ink"): Block {
   return zk.ui.box(
-    zk.ui.text(text, {
+    zk.ui.text(`\u00A0${text}\u00A0`, {
       font: "sans",
       size: "xsmall",
       weight: "bold",
@@ -251,14 +253,21 @@ function pill(text: string, width: zk.ui.Percent = "14%", tone: "ink" | "light" 
 }
 
 function segmented(segments: { id: string; text: string }[], selected: string): Block {
+  const tight = compactWidth() || (segments.length >= 4 && zk.display.width < 1300);
   return zk.ui.box(
     zk.ui.row(
       segments.map((s) =>
         zk.ui.box(
-          zk.ui.text(s.text, { align: "center", font: "sans", size: "body", weight: "medium", lines: 1 }),
+          zk.ui.text(s.text, {
+            align: "center",
+            font: "sans",
+            size: tight ? "small" : "body",
+            weight: "medium",
+            lines: 1,
+          }),
           {
             id: `tab:${s.id}`,
-            pad: "small",
+            pad: tight ? "xsmall" : "small",
             fill: s.id === selected ? "ink" : "none",
           },
         ),
@@ -276,7 +285,7 @@ function masthead(ed: GazetteEdition): Block {
     [
       zk.ui.row(
         [
-          zk.ui.text(leftMeta, { font: "sans", size: "xsmall", tone: "secondary", caps: true }),
+          zk.ui.text(leftMeta, { font: "sans", size: "xsmall", tone: "secondary", caps: true, lines: 1 }),
           ed.weather &&
             zk.ui.text(ed.weather, {
               width: "auto",
@@ -284,6 +293,7 @@ function masthead(ed: GazetteEdition): Block {
               size: "xsmall",
               tone: "secondary",
               align: "end",
+              lines: 1,
             }),
           zk.ui.text("Refresh", {
             id: "refresh-edition",
@@ -291,6 +301,7 @@ function masthead(ed: GazetteEdition): Block {
             font: "sans",
             size: "xsmall",
             weight: "medium",
+            lines: 1,
           }),
           zk.ui.text("Settings ›", {
             id: "open-settings",
@@ -298,9 +309,10 @@ function masthead(ed: GazetteEdition): Block {
             font: "sans",
             size: "xsmall",
             weight: "medium",
+            lines: 1,
           }),
         ],
-        { align: "center", gap: "medium" },
+        { align: "center", gap: compactWidth() ? "small" : "medium" },
       ),
       zk.ui.text(ed.title, { font: "serif", weight: "bold", size: "title", align: "center" }),
       zk.ui.text(subLine, { font: "serif", italic: true, size: "small", tone: "secondary", align: "center" }),
@@ -345,7 +357,7 @@ function leadBlock(article: GazetteArticle, state: State): Block {
             zk.ui.row(
               [
                 zk.ui.text(article.kicker ?? article.source ?? "LEAD", { style: "label", caps: true }),
-                article.isNew && pill("NEW", "14%"),
+                article.isNew && pill("NEW"),
               ],
               { align: "center", gap: "small" },
             ),
@@ -372,7 +384,7 @@ function dispatchBlock(article: GazetteArticle, state: State): Block {
             zk.ui.row(
               [
                 zk.ui.text(article.kicker ?? article.source ?? "DISPATCH", { style: "label", caps: true }),
-                article.isNew && pill("NEW", "14%"),
+                article.isNew && pill("NEW"),
                 article.readTime &&
                   zk.ui.text(article.readTime, {
                     width: "auto",
@@ -469,7 +481,7 @@ function renderWidget(
           ],
           { gap: "small" },
         ),
-        { border: "thin", pad: "medium", radius: "small" },
+        { border: "thin", pad: widgetPad(), radius: "small" },
       );
     }
 
@@ -481,7 +493,7 @@ function renderWidget(
         zk.ui.column(
           [
             zk.ui.row(
-              [label(w.title ?? "Watch"), newCount > 0 && pill(`${newCount} NEW`, "28%")],
+              [label(w.title ?? "Watch"), newCount > 0 && pill(`${newCount} NEW`)],
               { align: "center", gap: "small" },
             ),
             ...(shown.length === 0
@@ -524,7 +536,7 @@ function renderWidget(
           ],
           { gap: "small" },
         ),
-        { fill: "light", border: "thin", pad: "medium", radius: "small" },
+        { fill: "light", border: "thin", pad: widgetPad(), radius: "small" },
       );
     }
 
@@ -540,8 +552,8 @@ function renderWidget(
             ...days.map((d) =>
               zk.ui.row(
                 [
-                  zk.ui.text(d.day, { width: "18%", font: "sans", size: "xsmall", weight: "bold" }),
-                  zk.ui.text(d.temp, { width: "30%", font: "sans", size: "xsmall" }),
+                  zk.ui.text(d.day, { width: "16%", font: "sans", size: "xsmall", weight: "bold", lines: 1 }),
+                  zk.ui.text(d.temp, { width: "28%", font: "sans", size: "xsmall", lines: 1 }),
                   zk.ui.text(d.desc, { font: "sans", size: "xsmall", tone: "secondary", lines: 1 }),
                 ],
                 { align: "center", gap: "xsmall" },
@@ -550,7 +562,7 @@ function renderWidget(
           ],
           { gap: "xsmall" },
         ),
-        { fill: "light", border: "thin", pad: "medium", radius: "small" },
+        { fill: "light", border: "thin", pad: widgetPad(), radius: "small" },
       );
     }
 
@@ -578,7 +590,7 @@ function renderWidget(
           ],
           { gap: "small" },
         ),
-        { fill: w.tone === "light" ? "light" : "none", border: "thin", pad: "medium", radius: "small" },
+        { fill: w.tone === "light" ? "light" : "none", border: "thin", pad: widgetPad(), radius: "small" },
       );
 
     case "note":
@@ -591,7 +603,7 @@ function renderWidget(
           ],
           { gap: "xsmall" },
         ),
-        { fill: w.tone === "light" ? "light" : "none", border: "thin", pad: "medium", radius: "small" },
+        { fill: w.tone === "light" ? "light" : "none", border: "thin", pad: widgetPad(), radius: "small" },
       );
 
     case "quote":
@@ -661,7 +673,7 @@ function renderCustomNode(
         id: tapId(node),
       });
     case "pill":
-      return pill(node.text, node.width ?? "14%", node.tone ?? "ink");
+      return pill(node.text, node.width ?? "auto", node.tone ?? "ink");
     case "divider":
       return zk.ui.divider();
     case "space":
@@ -767,23 +779,33 @@ function renderFrontPage(ed: GazetteEdition, state: State, prefs: Prefs): Child[
     return [zk.ui.row([col1, col2, col3], { align: "top", gap: "medium" })];
   }
 
+  const tightHeight = zk.display.height < 2000;
+  const frontDispatches = wideLayout() && tightHeight ? dispatches.slice(0, 2) : dispatches;
+  const extraDispatches = wideLayout() && tightHeight ? dispatches.slice(2) : [];
+
   const mainColChildren: Child[] = [];
   if (lead) {
     mainColChildren.push(leadBlock(lead, state));
-    if (dispatches.length > 0) mainColChildren.push(zk.ui.divider(), label("Dispatches & Curated Reads"));
+    if (frontDispatches.length > 0) mainColChildren.push(zk.ui.divider(), label("Dispatches & Curated Reads"));
   }
-  for (let i = 0; i < dispatches.length; i++) {
-    mainColChildren.push(dispatchBlock(dispatches[i]!, state));
-    if (i < dispatches.length - 1) mainColChildren.push(zk.ui.divider());
+  for (let i = 0; i < frontDispatches.length; i++) {
+    mainColChildren.push(dispatchBlock(frontDispatches[i]!, state));
+    if (i < frontDispatches.length - 1) mainColChildren.push(zk.ui.divider());
   }
 
   if (wideLayout()) {
+    const frontWidgets = tightHeight ? visibleWidgets.slice(0, 3) : visibleWidgets;
+    const extraWidgets = tightHeight ? visibleWidgets.slice(3) : [];
     const mainCol = zk.ui.column(mainColChildren, { gap: "small", width: "60%" });
     const rail = zk.ui.column(
-      visibleWidgets.map((w) => renderWidget(w, false, ed, state, prefs, widgetsById, seq)),
-      { gap: "medium", width: "40%" },
+      frontWidgets.map((w) => renderWidget(w, tightHeight, ed, state, prefs, widgetsById, seq)),
+      { gap: tightHeight ? "small" : "medium", width: "40%" },
     );
-    return [zk.ui.row([mainCol, rail], { align: "top", gap: "large" })];
+    return [
+      zk.ui.row([mainCol, rail], { align: "top", gap: tightHeight ? "medium" : "large" }),
+      ...extraDispatches.flatMap((a): Child[] => [zk.ui.divider(), dispatchBlock(a, state)]),
+      ...extraWidgets.map((w) => renderWidget(w, tightHeight, ed, state, prefs, widgetsById, seq)),
+    ];
   }
 
   return [
@@ -840,7 +862,7 @@ function renderListingsTab(tab: Extract<GazetteTab, { kind: "listings" }>, state
             zk.ui.row(
               [
                 zk.ui.text(`${c.when}  ·  ${c.venue}`, { font: "sans", size: "small", weight: "bold" }),
-                c.isNew && pill("NEW", "10%"),
+                c.isNew && pill("NEW"),
                 c.meta &&
                   zk.ui.text(c.meta, { width: "auto", font: "sans", size: "small", tone: "secondary" }),
               ],
@@ -991,7 +1013,7 @@ function renderArticlesTab(tab: Extract<GazetteTab, { kind: "articles" }>, state
                   zk.ui.row(
                     [
                       zk.ui.text(a.kicker ?? a.source ?? "ARTICLE", { style: "label", caps: true }),
-                      a.isNew && pill("NEW", "10%"),
+                      a.isNew && pill("NEW"),
                       zk.ui.text([a.source, a.readTime].filter(Boolean).join(" · "), {
                         width: "auto",
                         font: "sans",
@@ -1112,12 +1134,13 @@ zk.screen("front", {
     const [state, prefs] = await Promise.all([loadState(), loadPrefs()]);
     const { edition: ed } = await resolveEdition(state, prefs);
 
+    const narrowTabs = compactWidth();
     const segments = [
-      { id: "front", text: "Front Page" },
+      { id: "front", text: narrowTabs ? "Front" : "Front Page" },
       ...ed.tabs.slice(0, 4).map((t) => {
         if (t.kind === "listings") {
           const n = t.items.filter((x) => x.isNew).length;
-          return { id: t.id, text: n > 0 ? `${t.title} (${n} new)` : t.title };
+          return { id: t.id, text: n > 0 ? (narrowTabs ? `${t.title} (${n})` : `${t.title} (${n} new)`) : t.title };
         }
         if (t.kind === "articles") return { id: t.id, text: `${t.title} (${t.items.length})` };
         return { id: t.id, text: t.title };
@@ -1143,7 +1166,7 @@ zk.screen("front", {
         ...body,
         noticeText && zk.ui.notice(noticeText),
       ],
-      { gap: "medium" },
+      { gap: compactWidth() || zk.display.height < 2000 ? "small" : "medium" },
     );
   },
   onEvent: async (e) => {
