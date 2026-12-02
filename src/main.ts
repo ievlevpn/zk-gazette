@@ -226,7 +226,7 @@ function short(s: string, max = 46): string {
 type Block = zk.ui.Block;
 type Child = zk.ui.Child;
 
-const wideLayout = () => zk.display.width >= 1300;
+const wideLayout = () => zk.display.width >= 1300 && zk.display.height >= 1500;
 const compactWidth = () => zk.display.width < 1150;
 const landscapeBroadsheet = () => zk.display.landscape && zk.display.width >= 1800;
 const widgetPad = (): zk.ui.Gap => (compactWidth() || (wideLayout() && zk.display.width < 1500) ? "small" : "medium");
@@ -253,7 +253,7 @@ function pill(text: string, width: zk.ui.Width = "auto", tone: "ink" | "light" =
 }
 
 function segmented(segments: { id: string; text: string }[], selected: string): Block {
-  const tight = compactWidth() || (segments.length >= 4 && zk.display.width < 1300);
+  const tight = compactWidth() || (segments.length >= 4 && zk.display.width < 1500);
   return zk.ui.box(
     zk.ui.row(
       segments.map((s) =>
@@ -754,6 +754,9 @@ function renderFrontPage(ed: GazetteEdition, state: State, prefs: Prefs): Child[
   }
 
   if (landscapeBroadsheet() && lead) {
+    const tightLand = zk.display.height < 1500;
+    const landDispatches = tightLand ? dispatches.slice(0, 2) : dispatches;
+    const extraLandDispatches = tightLand ? dispatches.slice(2) : [];
     const col1 = zk.ui.column(
       [
         leadBlock(lead, state),
@@ -765,9 +768,9 @@ function renderFrontPage(ed: GazetteEdition, state: State, prefs: Prefs): Child[
     const col2 = zk.ui.column(
       [
         label("Dispatches & Curated Reads"),
-        ...dispatches.flatMap((a, idx): Child[] => [
+        ...landDispatches.flatMap((a, idx): Child[] => [
           dispatchBlock(a, state),
-          idx < dispatches.length - 1 && zk.ui.divider(),
+          idx < landDispatches.length - 1 && zk.ui.divider(),
         ]),
       ],
       { gap: "small", width: "35%" },
@@ -776,12 +779,18 @@ function renderFrontPage(ed: GazetteEdition, state: State, prefs: Prefs): Child[
       railWidgets.slice(0, 2).map((w) => renderWidget(w, true, ed, state, prefs, widgetsById, seq)),
       { gap: "small", width: "29%" },
     );
-    return [zk.ui.row([col1, col2, col3], { align: "top", gap: "medium" })];
+    return [
+      zk.ui.row([col1, col2, col3], { align: "top", gap: "medium" }),
+      ...extraLandDispatches.flatMap((a): Child[] => [zk.ui.divider(), dispatchBlock(a, state)]),
+      ...railWidgets.slice(2).map((w) => renderWidget(w, true, ed, state, prefs, widgetsById, seq)),
+    ];
   }
 
   const tightHeight = zk.display.height < 2000;
-  const frontDispatches = wideLayout() && tightHeight ? dispatches.slice(0, 2) : dispatches;
-  const extraDispatches = wideLayout() && tightHeight ? dispatches.slice(2) : [];
+  const veryTightHeight = zk.display.height < 1850;
+  const maxFrontDispatches = wideLayout() && veryTightHeight ? 1 : wideLayout() && tightHeight ? 2 : dispatches.length;
+  const frontDispatches = dispatches.slice(0, maxFrontDispatches);
+  const extraDispatches = dispatches.slice(maxFrontDispatches);
 
   const mainColChildren: Child[] = [];
   if (lead) {
@@ -794,8 +803,9 @@ function renderFrontPage(ed: GazetteEdition, state: State, prefs: Prefs): Child[
   }
 
   if (wideLayout()) {
-    const frontWidgets = tightHeight ? visibleWidgets.slice(0, 3) : visibleWidgets;
-    const extraWidgets = tightHeight ? visibleWidgets.slice(3) : [];
+    const maxFrontWidgets = veryTightHeight ? 2 : tightHeight ? 3 : visibleWidgets.length;
+    const frontWidgets = visibleWidgets.slice(0, maxFrontWidgets);
+    const extraWidgets = visibleWidgets.slice(maxFrontWidgets);
     const mainCol = zk.ui.column(mainColChildren, { gap: "small", width: "60%" });
     const rail = zk.ui.column(
       frontWidgets.map((w) => renderWidget(w, tightHeight, ed, state, prefs, widgetsById, seq)),
@@ -889,89 +899,103 @@ function renderListingsTab(tab: Extract<GazetteTab, { kind: "listings" }>, state
 }
 
 function renderAgendaTab(tab: Extract<GazetteTab, { kind: "agenda" }>): Child[] {
+  const wide = wideLayout();
+  const tightWide = wide && zk.display.height < 2000;
+  const pad = tightWide ? widgetPad() : "medium";
+  const timeW: zk.ui.Percent = wide && zk.display.width < 1500 ? "22%" : "18%";
+
+  const todayCard = (ev: (typeof tab.today)[number]) =>
+    zk.ui.box(
+      zk.ui.row(
+        [
+          zk.ui.text(ev.time, { width: timeW, font: "sans", size: "body", weight: "bold", lines: 1 }),
+          zk.ui.column(
+            [
+              zk.ui.text(ev.title, { font: "serif", weight: "bold", size: "body" }),
+              ev.place && zk.ui.text(ev.place, { font: "sans", size: "small", tone: "secondary" }),
+              ev.note && zk.ui.text(ev.note, { font: "serif", italic: true, size: "small", tone: "secondary" }),
+            ],
+            { gap: "xsmall" },
+          ),
+        ],
+        { align: "top", gap: tightWide ? "small" : "medium" },
+      ),
+      { border: "thin", pad, radius: "small" },
+    );
+
+  const veryTightWide = wide && zk.display.height < 1850;
+  const frontToday = veryTightWide ? tab.today.slice(0, 3) : tightWide ? tab.today.slice(0, 4) : tab.today;
+  const extraToday = veryTightWide ? tab.today.slice(3) : tightWide ? tab.today.slice(4) : [];
+  const allUpcoming = tab.upcoming ?? [];
+  const frontUpcoming = veryTightWide ? allUpcoming.slice(0, 3) : tightWide ? allUpcoming.slice(0, 4) : allUpcoming;
+  const extraUpcoming = veryTightWide ? allUpcoming.slice(3) : tightWide ? allUpcoming.slice(4) : [];
+  const allForecast = tab.forecast ?? [];
+  const frontForecast = tightWide ? allForecast.slice(0, 3) : allForecast;
+  const extraForecast = tightWide ? allForecast.slice(3) : [];
+
   const todayCol = zk.ui.column(
     [
       label(tab.todayTitle ?? "Today"),
-      ...(tab.today.length === 0
-        ? [zk.ui.notice("Nothing scheduled today.")]
-        : tab.today.map((ev) =>
-            zk.ui.box(
-              zk.ui.row(
-                [
-                  zk.ui.text(ev.time, { width: "18%", font: "sans", size: "body", weight: "bold" }),
-                  zk.ui.column(
-                    [
-                      zk.ui.text(ev.title, { font: "serif", weight: "bold", size: "body" }),
-                      ev.place && zk.ui.text(ev.place, { font: "sans", size: "small", tone: "secondary" }),
-                      ev.note &&
-                        zk.ui.text(ev.note, { font: "serif", italic: true, size: "small", tone: "secondary" }),
-                    ],
-                    { gap: "xsmall" },
-                  ),
-                ],
-                { align: "top", gap: "medium" },
-              ),
-              { border: "thin", pad: "medium", radius: "small" },
-            ),
-          )),
+      ...(frontToday.length === 0 ? [zk.ui.notice("Nothing scheduled today.")] : frontToday.map(todayCard)),
     ],
-    { gap: "small", width: wideLayout() ? "56%" : "fill" },
+    { gap: "small", width: wide ? "56%" : "fill" },
   );
+
+  const upcomingRow = (ev: (typeof allUpcoming)[number]) =>
+    zk.ui.column(
+      [
+        zk.ui.text([ev.day, ev.time].filter(Boolean).join(" · "), {
+          font: "sans",
+          size: "small",
+          weight: "bold",
+          lines: 1,
+        }),
+        zk.ui.text(ev.title, { font: "serif", size: "body", lines: 1 }),
+        ev.place && zk.ui.text(ev.place, { font: "sans", size: "xsmall", tone: "secondary", lines: 1 }),
+      ],
+      { gap: "none" },
+    );
+
+  const forecastRow = (f: (typeof allForecast)[number]) =>
+    zk.ui.row(
+      [
+        zk.ui.text(f.day, { width: "18%", font: "sans", size: "small", weight: "bold", lines: 1 }),
+        zk.ui.text(f.temp, { width: "28%", font: "sans", size: "small", lines: 1 }),
+        zk.ui.text(f.desc, { font: "sans", size: "small", tone: "secondary", lines: 1 }),
+      ],
+      { align: "center", gap: "small" },
+    );
 
   const sideCol = zk.ui.column(
     [
-      (tab.upcoming?.length ?? 0) > 0 &&
+      frontUpcoming.length > 0 &&
         zk.ui.box(
-          zk.ui.column(
-            [
-              label(tab.upcomingTitle ?? "Coming Up"),
-              ...(tab.upcoming ?? []).map((ev) =>
-                zk.ui.column(
-                  [
-                    zk.ui.text([ev.day, ev.time].filter(Boolean).join(" · "), {
-                      font: "sans",
-                      size: "small",
-                      weight: "bold",
-                    }),
-                    zk.ui.text(ev.title, { font: "serif", size: "body", lines: 1 }),
-                    ev.place &&
-                      zk.ui.text(ev.place, { font: "sans", size: "xsmall", tone: "secondary", lines: 1 }),
-                  ],
-                  { gap: "none" },
-                ),
-              ),
-            ],
-            { gap: "small" },
-          ),
-          { border: "thin", pad: "medium", radius: "small" },
+          zk.ui.column([label(tab.upcomingTitle ?? "Coming Up"), ...frontUpcoming.map(upcomingRow)], { gap: "small" }),
+          { border: "thin", pad, radius: "small" },
         ),
-      (tab.forecast?.length ?? 0) > 0 &&
+      frontForecast.length > 0 &&
         zk.ui.box(
-          zk.ui.column(
-            [
-              label(tab.forecastTitle ?? "Weather"),
-              ...(tab.forecast ?? []).map((f) =>
-                zk.ui.row(
-                  [
-                    zk.ui.text(f.day, { width: "16%", font: "sans", size: "small", weight: "bold" }),
-                    zk.ui.text(f.temp, { width: "24%", font: "sans", size: "small" }),
-                    zk.ui.text(f.desc, { font: "sans", size: "small", tone: "secondary", lines: 1 }),
-                  ],
-                  { align: "center", gap: "small" },
-                ),
-              ),
-            ],
-            { gap: "small" },
-          ),
-          { fill: "light", border: "thin", pad: "medium", radius: "small" },
+          zk.ui.column([label(tab.forecastTitle ?? "Weather"), ...frontForecast.map(forecastRow)], { gap: "small" }),
+          { fill: "light", border: "thin", pad, radius: "small" },
         ),
     ],
-    { gap: "medium", width: wideLayout() ? "44%" : "fill" },
+    { gap: tightWide ? "small" : "medium", width: wide ? "44%" : "fill" },
   );
 
   return [
     tab.sourceNote && zk.ui.text(tab.sourceNote, { font: "sans", size: "small", tone: "secondary" }),
-    ...(wideLayout() ? [zk.ui.row([todayCol, sideCol], { align: "top", gap: "large" })] : [todayCol, sideCol]),
+    ...(wide ? [zk.ui.row([todayCol, sideCol], { align: "top", gap: tightWide ? "medium" : "large" })] : [todayCol, sideCol]),
+    ...extraToday.map(todayCard),
+    extraUpcoming.length > 0 &&
+      zk.ui.box(
+        zk.ui.column([label(`${tab.upcomingTitle ?? "Coming Up"} (More)`), ...extraUpcoming.map(upcomingRow)], { gap: "small" }),
+        { border: "thin", pad, radius: "small" },
+      ),
+    extraForecast.length > 0 &&
+      zk.ui.box(
+        zk.ui.column([label(`${tab.forecastTitle ?? "Weather"} (Extended)`), ...extraForecast.map(forecastRow)], { gap: "small" }),
+        { fill: "light", border: "thin", pad, radius: "small" },
+      ),
   ];
 }
 
@@ -1156,7 +1180,8 @@ zk.screen("front", {
     else if (activeTab.kind === "custom") {
       const widgetsById = new Map(resolveWidgets(ed).map((w) => [w.id, w]));
       const seq = { n: 0 };
-      body = activeTab.blocks.map((node) => renderCustomNode(node, ed, state, prefs, widgetsById, seq, false));
+      const compactCustom = landscapeBroadsheet() || zk.display.height < 2000;
+      body = activeTab.blocks.map((node) => renderCustomNode(node, ed, state, prefs, widgetsById, seq, compactCustom));
     } else body = renderArticlesTab(activeTab, state);
 
     return zk.ui.column(
