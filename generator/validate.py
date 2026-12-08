@@ -403,6 +403,28 @@ def validate_edition(data: Any) -> tuple[list[str], list[str]]:
                         [],
                     )
 
+    if "fullIssue" in data and data["fullIssue"] is not None and not isinstance(data["fullIssue"], bool):
+        errors.append("top-level `fullIssue` must be a boolean")
+
+    if "feedbackUrl" in data and data["feedbackUrl"] is not None:
+        if not isinstance(data["feedbackUrl"], str) or not data["feedbackUrl"].strip():
+            errors.append("top-level `feedbackUrl` must be a non-empty HTTPS URL string")
+
+    archive = data.get("archive")
+    if archive is not None:
+        if not isinstance(archive, list):
+            errors.append("top-level `archive` must be a list of {id?, title?, dateLine, number?, url} objects")
+        else:
+            for i, entry in enumerate(archive):
+                ap = f"archive[{i}]"
+                if not isinstance(entry, dict):
+                    errors.append(f"{ap}: archive entry must be an object")
+                    continue
+                if not isinstance(entry.get("url"), str) or not entry["url"].strip():
+                    errors.append(f"{ap}.url: must be a non-empty HTTPS URL")
+                if not isinstance(entry.get("dateLine"), str) or not entry["dateLine"].strip():
+                    warnings.append(f"{ap}.dateLine: missing dateLine (will fall back to Issue {i + 1})")
+
     # Size sanity check
     raw_size = len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
     if raw_size > 1_000_000:

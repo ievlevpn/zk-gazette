@@ -524,12 +524,37 @@ def run_custom_sources(
 # ───────────────────────────── 5. Single Daily LLM Curation Pass ─────────────────────────────
 
 
+def load_likes(path: Path | None) -> list[dict[str, Any]]:
+    if not path or not path.exists():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        items = raw.get("likes", []) if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+        out: list[dict[str, Any]] = []
+        for item in items:
+            if isinstance(item, dict) and item.get("title"):
+                out.append(
+                    {
+                        "title": str(item["title"]),
+                        "source": str(item.get("source", "")),
+                        "kicker": str(item.get("kicker", "")),
+                        "author": str(item.get("author", "")),
+                        "tags": item.get("tags", []) if isinstance(item.get("tags"), list) else [],
+                    }
+                )
+        return out[:20]
+    except Exception as exc:
+        print(f"[gazette] warning: failed reading likes from {path}: {exc}", file=sys.stderr)
+        return []
+
+
 def run_llm_curation(
     cfg: dict[str, Any],
     now: dt.datetime,
     rss_candidates: list[dict[str, Any]],
     watch_pages: list[dict[str, Any]],
     calendar_today: list[dict[str, Any]],
+    liked_articles: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     llm_mode = (cfg.get("llm") or "auto").lower()
     if llm_mode == "none":
@@ -568,9 +593,16 @@ def run_llm_curation(
         for p in watch_pages
     ]
 
+    likes_section = (
+        f"\nRecently liked by the reader (favor similar topics, authors, and depth when relevant): "
+        f"{json.dumps(liked_articles[:15], ensure_ascii=False)}"
+        if liked_articles
+        else ""
+    )
+
     prompt = f"""You are the editor of a calm, personal e-ink morning newspaper ("{cfg.get('title', 'THE GAZETTE')}").
 Today is {now.strftime('%A, %d %B %Y')} in {cfg.get('city', 'your city')}.
-Reader profile & interests: {cfg.get('interests', 'Long-form essays on history, science, literature, philosophy, craft, and local cultural events.')}
+Reader profile & interests: {cfg.get('interests', 'Long-form essays on history, science, literature, philosophy, craft, and local cultural events.')}{likes_section}
 
 Return ONLY valid JSON (no markdown fences, no commentary) with this exact structure:
 {{
@@ -884,6 +916,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Generate a Gazette daily Edition JSON.")
     ap.add_argument("--config", default=str(HERE / "config.json"), help="Path to config.json")
     ap.add_argument("--out", default="", help="Output path for today.json (overrides config.output)")
+    ap.add_argument("--likes", default="", help="Optional path to likes.json exported from Gazette for recommendations")
     ap.add_argument("--no-llm", action="store_true", help="Skip claude/gemini CLI and use deterministic curation")
     ap.add_argument("--no-push", action="store_true", help="Skip pushing to Kindle over SSH")
     args = ap.parse_args()
@@ -927,7 +960,13 @@ def main() -> int:
 
     print(f"[gazette] fetched {len(rss_candidates)} RSS items, {len(watch_pages)} watch pages, {len(agenda['today'])} events today.")
 
-    llm_data = run_llm_curation(cfg, now, rss_candidates, watch_pages, agenda["today"])
+    likes_path_raw = args.likes or cfg.get("likes_file")
+    likes_path = Path(likes_path_raw).expanduser().resolve() if likes_path_raw else (cfg_path.parent / "likes.json")
+    liked_articles = load_likes(likes_path)
+    if liked_articles:
+        print(f"[gazette] loaded {len(liked_articles)} liked article(s) from {likes_path.name} for curation.")
+
+    llm_data = run_llm_curation(cfg, now, rss_candidates, watch_pages, agenda["today"], liked_articles=liked_articles)
     seen_articles = set(state.get("seen_articles", []))
     seen_concerts = set(state.get("seen_concerts", []))
 
@@ -954,6 +993,10 @@ def main() -> int:
         "extra_tabs": custom["tabs"],
     }
     edition = template.build_edition(ctx)
+    if isinstance(cfg.get("feedback_url"), str) and cfg["feedback_url"].strip():
+        edition["feedbackUrl"] = cfg["feedback_url"].strip()
+    if isinstance(cfg.get("full_issue"), bool):
+        edition["fullIssue"] = cfg["full_issue"]
 
     val_errors, val_warnings = validate.validate_edition(edition)
     for w in val_warnings:

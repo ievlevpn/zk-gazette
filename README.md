@@ -229,20 +229,55 @@ Any script or service can produce a Gazette edition. Only `title`, `dateLine`, a
 - **Tabs (`tabs`, up to 4):** `articles` (reads with All/Unread/Saved filters), `listings` (filterable events/watches with `NEW` badges), `agenda` (today + week + weather), `briefs` (bulleted summaries), and `custom` (`{ id, title, kind: "custom", blocks: GazetteNode[] }` — put each card directly in `blocks` for automatic multi-page e-ink pagination).
 - **Custom server-side layout (`layout`):** Optional `{ portrait?, landscape?, compact? }` tree of declarative nodes (`column`, `row`, `box`, `text`, `pill`, `divider`, `space`, `spacer`, `notice`, `quote`, `widget`, `article`). See [`src/schema.ts`](src/schema.ts) and [`generator/template.py`](generator/template.py), and validate any hand-crafted JSON with `python3 generator/validate.py today.json`.
 
+## Optional Features (All Opt-In)
+
+Out of the box Gazette stays minimal and calm (single Gazette, automatic read marking, broadsheet Front Page). Every power feature below is optional and can be enabled independently in **Settings ›**, `settings.json`, or your Edition JSON:
+
+- **Continuous full-issue reading (`Read Full Issue ›`):** Compiles the entire edition into one typeset e-ink newspaper HTML document (masthead, epigraph, clickable *In This Issue* TOC, digest, `<h1>` sections, and page-broken `<h2>` articles) opened in the native reader — with the reader's **Contents** drawer, remembered reading position, font controls, and Preview highlight saving. Enable **Show Read Full Issue ›** in Settings (or pass `"fullIssue": true` in Edition JSON), or open any issue continuously anytime from **Settings › → Issues & Archive**.
+- **Manual read marking:** Switch **Marking articles as read** from *Automatic on open* (default) to *Manual (tap ✓ Read)* in Settings (or `"autoMarkRead": false` in `settings.json`). Opening an article won't mark it read automatically; each article shows a `○ Mark read` / `✓ Read` toggle.
+- **Issues & Archive:** Gazette automatically archives up to 20 fetched/local issues per Gazette under `data/archive/`. You can also publish server back-issues via `"archive": [{ "id": "...", "dateLine": "...", "url": "https://..." }]` in Edition JSON, or drop files into `data/editions/*.json`. Open **Settings › → Issues & Archive** (also shown as `Issues (N)` in the masthead once multiple issues exist) to read any past issue continuously or browse its Front Page.
+- **Multiple Gazettes:** Configure 2+ named editions (e.g. *Light Reading*, *Math*, *Politics & Review*) via **Settings › → `+ Add Gazette`** or in `settings.json`:
+  ```json
+  {
+    "gazettes": [
+      { "id": "light", "name": "Light Reading", "url": "https://example.com/light.json", "tags": ["gazette", "light"] },
+      { "id": "math",  "name": "Math",          "url": "https://example.com/math.json",  "tags": ["gazette", "math"] }
+    ]
+  }
+  ```
+  Each Gazette keeps its own cache, archive, active tab, and Zotero tags. When only 1 Gazette exists, no switcher is shown.
+- **Article Likes (`♡` / `♥`) & Server Recommendations:** Enable **Show ♡ Like button** in Settings (or `"likes": true` in `settings.json`, or set a `feedbackUrl` in Settings/Edition JSON). Every like/unlike:
+  1. Exports immediately to `data/likes.json` (`{ version: 1, updatedAt, likes: [...], events: [...] }`) for SSH/USB/cron scripts.
+  2. If `feedbackUrl` is configured (per-Gazette in **Settings → Edit ›**, in `settings.json`, or `"feedbackUrl"` in Edition JSON), queues an offline-safe HTTPS `POST` (with optional `Authorization: Bearer <token>`):
+     ```json
+     {
+       "version": 1,
+       "gazetteId": "light",
+       "gazetteName": "Light Reading",
+       "sentAt": "2026-12-08T14:25:00.000Z",
+       "events": [{ "eventId": "...", "action": "like", "at": "...", "editionId": "...", "article": { "id": "...", "title": "...", "source": "...", "author": "...", "kicker": "...", "url": "...", "tags": [...] } }],
+       "likes": [{ "id": "...", "title": "...", "likedAt": "..." }]
+     }
+     ```
+     Failed/offline POSTs stay queued and flush automatically on next open, **Refresh**, or **Settings → Sync likes ›**.
+  3. `generator/generate.py` can read `likes.json` via `--likes path/to/likes.json` (or `likes_file` in `config.json`) to steer LLM curation toward topics, authors, and depth you liked.
+
 ## Settings
 
 Tap **Settings ›** in Gazette's masthead:
 
-- **Edition JSON URL** — any `https://` endpoint returning an Edition JSON (leave blank to use local `data/edition.json` or the Sample Edition).
-- **Masthead override** — optional custom title.
-- **Zotero tags** — comma-separated tags added when you explicitly save a piece.
+- **Issues & Archive** — browse past editions or open any issue as a continuous typeset newspaper.
+- **Gazettes** — edit your Edition JSON URL, local `data/` drop file, masthead override, Zotero tags, optional Likes feedback URL + Bearer token, or **+ Add Gazette** for multiple editions.
+- **Continuous full-issue button** — *Hidden (default)* or *Show Read Full Issue ›* in the masthead.
+- **Marking articles as read** — *Automatic on open (default)* or *Manual (tap ✓ Read)*.
+- **Article likes (♡) & server recommendations** — *Off (default)* or *Show ♡ Like button* (plus *Sync likes ›* when a Feedback URL is set).
 - **Front Page Widgets** — tap chips to show or hide individual widgets.
-- **When closing a previewed article** — choose *Ask only if highlighted* or *Always ask Save or Discard* (app 0.15.4+).
+- **When closing a previewed article or issue** — choose *Ask only if highlighted* or *Always ask Save or Discard* (app 0.15.4+).
 
 ## Permissions
 
-- `net:*` — fetch your configured Edition JSON URL when Gazette opens or when you tap **Refresh**.
-- `zotero:create-items`, `zotero:notes`, `zotero:tags` — used **only** when you explicitly choose to save an article (and any Preview highlights) to Zotero.
+- `net:*` — fetch your configured Edition JSON URL (and optional back-issue URLs or Likes `feedbackUrl` webhook if configured).
+- `zotero:create-items`, `zotero:notes`, `zotero:tags` — used **only** when you explicitly choose to save an article or issue highlights to Zotero.
 
 ## Build
 
