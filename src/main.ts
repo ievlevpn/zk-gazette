@@ -16,8 +16,11 @@
 import { SAMPLE_EDITION } from "./sample";
 import {
   annotationsToNoteHtml,
+  articleDocTarget,
+  articleFormatBadge,
   articleToHtml,
   editionToHtml,
+  listingDocTarget,
   listingToHtml,
   parseEdition,
   resolveWidgets,
@@ -739,7 +742,7 @@ async function saveArticleToZotero(
     title: article.title,
     creators: article.author ? [toCreator(article.author)] : undefined,
     date: article.date,
-    url: article.url,
+    url: article.url || article.pdfUrl,
     publication: article.source,
     abstract: article.summary,
   };
@@ -992,21 +995,34 @@ function articleActionRow(article: GazetteArticle, state: State, opts: ArticleAc
   const isRead = state.readIds.includes(article.id);
   const isSaved = state.savedIds.includes(article.id);
   const isLiked = Boolean(state.likes[article.id]);
+  const fmt = articleFormatBadge(article);
   const tight = compactWidth() || (wideLayout() && zk.display.width < 1500);
   const extraCount = (opts.manualRead ? 1 : 0) + (opts.showLike ? 1 : 0);
   const compactLabels = tight || extraCount >= 2;
 
-  const openText = opts.manualRead
-    ? compactLabels
-      ? "Open ›"
-      : "Read ›"
-    : isRead
+  const openText = fmt
+    ? opts.manualRead
       ? compactLabels
-        ? "✓ Read ›"
-        : "✓ Read · Open again ›"
-      : compactLabels
-        ? "Read ›"
-        : "Read in Preview ›";
+        ? `${fmt} ›`
+        : `Open ${fmt} ›`
+      : isRead
+        ? compactLabels
+          ? `✓ ${fmt} ›`
+          : `✓ Read · Open ${fmt} ›`
+        : compactLabels
+          ? `${fmt} ›`
+          : `Open ${fmt} ›`
+    : opts.manualRead
+      ? compactLabels
+        ? "Open ›"
+        : "Read ›"
+      : isRead
+        ? compactLabels
+          ? "✓ Read ›"
+          : "✓ Read · Open again ›"
+        : compactLabels
+          ? "Read ›"
+          : "Read in Preview ›";
 
   return zk.ui.row(
     [
@@ -1055,6 +1071,7 @@ function articleActionRow(article: GazetteArticle, state: State, opts: ArticleAc
 function leadBlock(article: GazetteArticle, state: State, opts: ArticleActionOpts): Block {
   const byline = [article.source, article.author, article.readTime].filter(Boolean).join(" · ");
   const isRead = state.readIds.includes(article.id);
+  const fmt = articleFormatBadge(article);
   return zk.ui.column(
     [
       zk.ui.box(
@@ -1063,6 +1080,7 @@ function leadBlock(article: GazetteArticle, state: State, opts: ArticleActionOpt
             zk.ui.row(
               [
                 zk.ui.text(article.kicker ?? article.source ?? "LEAD", { style: "label", caps: true }),
+                fmt && pill(fmt, "auto", "light"),
                 article.isNew && !isRead && pill("NEW"),
               ],
               { align: "center", gap: "small" },
@@ -1089,6 +1107,7 @@ function leadBlock(article: GazetteArticle, state: State, opts: ArticleActionOpt
 
 function dispatchBlock(article: GazetteArticle, state: State, opts: ArticleActionOpts): Block {
   const isRead = state.readIds.includes(article.id);
+  const fmt = articleFormatBadge(article);
   return zk.ui.column(
     [
       zk.ui.box(
@@ -1097,6 +1116,7 @@ function dispatchBlock(article: GazetteArticle, state: State, opts: ArticleActio
             zk.ui.row(
               [
                 zk.ui.text(article.kicker ?? article.source ?? "DISPATCH", { style: "label", caps: true }),
+                fmt && pill(fmt, "auto", "light"),
                 article.isNew && !isRead && pill("NEW"),
                 article.readTime &&
                   zk.ui.text(article.readTime, {
@@ -1761,6 +1781,7 @@ function renderArticlesTab(tab: Extract<GazetteTab, { kind: "articles" }>, state
       ),
     ...filtered.map((a) => {
       const isRead = state.readIds.includes(a.id);
+      const fmt = articleFormatBadge(a);
       return zk.ui.box(
         zk.ui.column(
           [
@@ -1770,6 +1791,7 @@ function renderArticlesTab(tab: Extract<GazetteTab, { kind: "articles" }>, state
                   zk.ui.row(
                     [
                       zk.ui.text(a.kicker ?? a.source ?? "ARTICLE", { style: "label", caps: true }),
+                      fmt && pill(fmt, "auto", "light"),
                       a.isNew && !isRead && pill("NEW"),
                       zk.ui.text([a.source, a.readTime].filter(Boolean).join(" · "), {
                         width: "auto",
@@ -1842,11 +1864,13 @@ type PreviewTarget =
 let activePreview: PreviewTarget | null = null;
 let noticeText: string | null = null;
 
+type PreviewDocInput =
+  | { html: string; title: string; baseUrl?: string }
+  | { url: string; title?: string }
+  | { file: string; title?: string };
+
 /** Opens Preview with Save/highlights when supported (app 0.15.4+), falling back gracefully on 0.12–0.15.3. */
-async function openPreview(
-  doc: { html: string; title: string; baseUrl?: string },
-  save: boolean | "prompt",
-): Promise<void> {
+async function openPreview(doc: PreviewDocInput, save: boolean | "prompt"): Promise<void> {
   try {
     await zk.reader.open({ ...doc, save });
   } catch (err) {
@@ -1855,6 +1879,75 @@ async function openPreview(
     } else {
       throw err;
     }
+  }
+}
+
+async function openArticlePreview(article: GazetteArticle, prefs: Prefs): Promise<boolean> {
+  const saveMode: boolean | "prompt" = prefs.savePrompt === "always" ? "prompt" : true;
+  const target = articleDocTarget(article);
+  activePreview = { kind: "article", article };
+  try {
+    if (target?.kind === "file") {
+      try {
+        await openPreview({ file: target.file, title: article.title }, saveMode);
+      } catch (err) {
+        // Running on an older app without local `file` preview support: fall back to pdfUrl or summary HTML.
+        if (String(err).includes('unknown field "file"')) {
+          if (article.pdfUrl?.trim()) {
+            await openPreview({ url: article.pdfUrl.trim(), title: article.title }, saveMode);
+          } else {
+            noticeText = "Update Zotero for Kindle to open local PDF files directly (showing summary).";
+            await openPreview({ html: articleToHtml(article), title: article.title, baseUrl: article.url }, saveMode);
+          }
+        } else {
+          throw err;
+        }
+      }
+    } else if (target?.kind === "url") {
+      await openPreview({ url: target.url, title: article.title }, saveMode);
+    } else {
+      await openPreview({ html: articleToHtml(article), title: article.title, baseUrl: article.url }, saveMode);
+    }
+    return true;
+  } catch (err) {
+    activePreview = null;
+    const msg = String(err).replace(/^Error:\s*/, "");
+    noticeText = msg === "Cancelled" ? "Download cancelled." : `Couldn't open ${target ? target.format.toUpperCase() : "article"}: ${msg}`;
+    return false;
+  }
+}
+
+async function openListingPreview(item: GazetteListing, sectionTitle: string, prefs: Prefs): Promise<boolean> {
+  const saveMode: boolean | "prompt" = prefs.savePrompt === "always" ? "prompt" : true;
+  const title = `${item.venue} — ${item.title}`;
+  const target = listingDocTarget(item);
+  activePreview = { kind: "listing", listing: item };
+  try {
+    if (target?.kind === "file") {
+      try {
+        await openPreview({ file: target.file, title }, saveMode);
+      } catch (err) {
+        if (String(err).includes('unknown field "file"')) {
+          if (item.pdfUrl?.trim()) {
+            await openPreview({ url: item.pdfUrl.trim(), title }, saveMode);
+          } else {
+            await openPreview({ html: listingToHtml(item, sectionTitle), title, baseUrl: item.url }, saveMode);
+          }
+        } else {
+          throw err;
+        }
+      }
+    } else if (target?.kind === "url") {
+      await openPreview({ url: target.url, title }, saveMode);
+    } else {
+      await openPreview({ html: listingToHtml(item, sectionTitle), title, baseUrl: item.url }, saveMode);
+    }
+    return true;
+  } catch (err) {
+    activePreview = null;
+    const msg = String(err).replace(/^Error:\s*/, "");
+    noticeText = msg === "Cancelled" ? "Download cancelled." : `Couldn't open listing: ${msg}`;
+    return false;
   }
 }
 
@@ -2194,20 +2287,12 @@ zk.screen("front", {
       const article = findArticle(ed, id);
       if (!article) return;
       noticeText = null;
-      if (prefs.autoMarkRead) {
+      const opened = await openArticlePreview(article, prefs);
+      if (opened && prefs.autoMarkRead) {
         await patchState((s) => {
           if (!s.readIds.includes(id)) s.readIds.push(id);
         });
       }
-      activePreview = { kind: "article", article };
-      await openPreview(
-        {
-          html: articleToHtml(article),
-          title: article.title,
-          baseUrl: article.url,
-        },
-        prefs.savePrompt === "always" ? "prompt" : true,
-      );
       return;
     }
 
@@ -2222,15 +2307,7 @@ zk.screen("front", {
       const found = findListing(ed, tabId, itemId);
       if (!found) return;
       noticeText = null;
-      activePreview = { kind: "listing", listing: found.item };
-      await openPreview(
-        {
-          html: listingToHtml(found.item, found.sectionTitle),
-          title: `${found.item.venue} — ${found.item.title}`,
-          baseUrl: found.item.url,
-        },
-        prefs.savePrompt === "always" ? "prompt" : true,
-      );
+      await openListingPreview(found.item, found.sectionTitle, prefs);
       return;
     }
 

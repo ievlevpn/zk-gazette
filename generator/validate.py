@@ -45,7 +45,28 @@ VALID_SIZES = {"xsmall", "small", "body", "large", "title"}
 VALID_TEXT_TONES = {"ink", "secondary"}
 VALID_PILL_TONES = {"ink", "light"}
 VALID_TEXT_STYLES = {"title", "body", "meta", "label"}
+VALID_ARTICLE_FORMATS = {"html", "pdf", "epub"}
 PERCENT_RE = re.compile(r"^(?:100|[1-9][0-9]?)%$")
+
+
+def _validate_doc_fields(item: dict[str, Any], path: str, errors: list[str], warnings: list[str]) -> None:
+    pdf_url = item.get("pdfUrl")
+    if pdf_url is not None:
+        if not isinstance(pdf_url, str) or not pdf_url.strip():
+            errors.append(f"{path}.pdfUrl: must be a non-empty HTTPS URL string")
+        elif not pdf_url.strip().startswith("https://"):
+            errors.append(f"{path}.pdfUrl: must start with https:// (required by zk.reader.open)")
+    pdf_file = item.get("pdfFile")
+    if pdf_file is not None:
+        if not isinstance(pdf_file, str) or not pdf_file.strip():
+            errors.append(f"{path}.pdfFile: must be a non-empty relative path inside data/")
+        else:
+            rel = pdf_file.strip()
+            if rel.startswith("/") or ".." in rel.split("/"):
+                errors.append(f"{path}.pdfFile: must be a relative path inside data/ without '..' or leading '/'")
+    fmt = item.get("format")
+    if fmt is not None and fmt not in VALID_ARTICLE_FORMATS:
+        errors.append(f"{path}.format: invalid value {fmt!r} (expected one of {sorted(VALID_ARTICLE_FORMATS)})")
 
 
 def _valid_width(val: Any) -> bool:
@@ -274,6 +295,7 @@ def validate_edition(data: Any) -> tuple[list[str], list[str]]:
                         errors.append(f"{tp}.items[{j}].id: duplicate article id {aid!r}")
                     else:
                         article_ids.add(aid)
+                    _validate_doc_fields(a, f"{tp}.items[{j}]", errors, warnings)
         elif kind == "listings":
             items = t.get("items")
             if not isinstance(items, list):
@@ -290,6 +312,7 @@ def validate_edition(data: Any) -> tuple[list[str], list[str]]:
                         errors.append(f"{tp}.items[{j}].id: duplicate listing id {lid!r}")
                     else:
                         listing_ids.add(lid)
+                    _validate_doc_fields(item, f"{tp}.items[{j}]", errors, warnings)
         elif kind == "briefs":
             items = t.get("items")
             if not isinstance(items, list):

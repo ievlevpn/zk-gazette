@@ -216,6 +216,15 @@ Any script or service can produce a Gazette edition. Only `title`, `dateLine`, a
           "whyNote": "Why this made today's edition.",
           "tags": ["essay"],
           "html": "<!doctype html><html><body><h1>Headline</h1><p>...</p></body></html>"
+        },
+        {
+          "id": "paper-1",
+          "kicker": "PREPRINT",
+          "title": "A Remote or Local PDF",
+          "source": "arXiv",
+          "summary": "Opens natively in the Kindle PDF reader with highlights & Save to Zotero.",
+          "pdfUrl": "https://arxiv.org/pdf/2401.01234",
+          "pdfFile": "pdfs/paper-1.pdf"
         }
       ]
     }
@@ -223,8 +232,11 @@ Any script or service can produce a Gazette edition. Only `title`, `dateLine`, a
 }
 ```
 
-### Supported Widgets & Tabs
+### Supported Widgets, Tabs & PDF Articles
 
+- **PDF & EPUB articles (`pdfUrl` / `pdfFile`):** Any article (or listing) can open directly in the native PDF/EPUB reader (with preview caching, remembered reading place, and optional highlights + Save to Zotero):
+  - **`pdfUrl`** (HTTPS): downloaded on demand with progress bar and cached locally (`zk.reader.open({ url, title, save })`). Direct `.pdf`/`.epub` links in `url` (without `html`) are also auto-detected.
+  - **`pdfFile`** (relative path inside Gazette's `data/` folder, e.g. `"pdfs/notes.pdf"`): opened offline straight from the Kindle without WebDAV or HTML extraction (`zk.reader.open({ file, title, save })`, requires Zotero for Kindle `0.18.28+`; falls back to `pdfUrl` or summary on older builds). When using `generator/generate.py` with `push_ssh`, any local `pdfFile` next to `today.json` is automatically pushed alongside `edition.json`.
 - **Front Page widgets (`widgets`):** `weather`, `agenda`, `listings`, `facts`, `note`, `quote`, and `custom` (`{ id, kind: "custom", title?, node: GazetteNode }`). Pass `"widgets": []` for an articles-only broadsheet with no sidebar, or omit `widgets` to let Gazette auto-compose a rail from your tabs. Every widget can also be toggled on/off in **Settings ›**.
 - **Tabs (`tabs`, up to 4):** `articles` (reads with All/Unread/Saved filters), `listings` (filterable events/watches with `NEW` badges), `agenda` (today + week + weather), `briefs` (bulleted summaries), and `custom` (`{ id, title, kind: "custom", blocks: GazetteNode[] }` — put each card directly in `blocks` for automatic multi-page e-ink pagination).
 - **Custom server-side layout (`layout`):** Optional `{ portrait?, landscape?, compact? }` tree of declarative nodes (`column`, `row`, `box`, `text`, `pill`, `divider`, `space`, `spacer`, `notice`, `quote`, `widget`, `article`). See [`src/schema.ts`](src/schema.ts) and [`generator/template.py`](generator/template.py), and validate any hand-crafted JSON with `python3 generator/validate.py today.json`.

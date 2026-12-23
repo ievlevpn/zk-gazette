@@ -749,18 +749,23 @@ def build_articles(
     limit = max(5, len(pinned_articles or []) + 4)
     for a in chosen[:limit]:
         custom_html = a.get("html") if isinstance(a.get("html"), str) and a["html"].strip() else ""
+        pdf_url = a.get("pdfUrl").strip() if isinstance(a.get("pdfUrl"), str) and a["pdfUrl"].strip() else ""
+        pdf_file = a.get("pdfFile").strip() if isinstance(a.get("pdfFile"), str) and a["pdfFile"].strip() else ""
+        fmt = a.get("format") if a.get("format") in ("html", "pdf", "epub") else ""
+        url_val = a.get("url", "") or ""
+        is_direct_doc = bool(pdf_url or pdf_file or fmt in ("pdf", "epub") or re.search(r"\.(?:pdf|epub)(?:[?#]|$)", url_val, re.I))
         body_html = ""
-        if not custom_html:
+        if not custom_html and not is_direct_doc:
             if a.get("feed_html"):
                 body_html = clean_article_html(a["feed_html"])
-            elif fetch_full_html and a.get("url"):
+            elif fetch_full_html and url_val:
                 try:
-                    body_html = clean_article_html(http_get(a["url"], timeout=10))
+                    body_html = clean_article_html(http_get(url_val, timeout=10))
                 except Exception as exc:
-                    print(f"[warn] full text fetch skipped ({a.get('url')}): {exc}", file=sys.stderr)
+                    print(f"[warn] full text fetch skipped ({url_val}): {exc}", file=sys.stderr)
         word_count = len(strip_tags(custom_html or body_html or a.get("summary", "")).split())
         read_min = max(2, round(word_count / 230))
-        art = {
+        art: dict[str, Any] = {
             "id": a["id"],
             "lead": bool(a.get("lead")),
             "isNew": bool(a.get("isNew")) if "isNew" in a else (a["id"] not in seen_articles),
@@ -769,13 +774,22 @@ def build_articles(
             "source": a.get("source", ""),
             "author": a.get("author", ""),
             "date": a.get("date", ""),
-            "url": a.get("url", ""),
-            "readTime": a.get("readTime") or f"{read_min} min read",
+            "url": url_val,
+            "readTime": a.get("readTime") or ("PDF" if is_direct_doc else f"{read_min} min read"),
             "summary": a.get("summary", ""),
             "whyNote": a.get("whyNote", ""),
             "tags": a.get("tags", []),
         }
-        art["html"] = custom_html or wrap_article_html(art, body_html)
+        if pdf_url:
+            art["pdfUrl"] = pdf_url
+        if pdf_file:
+            art["pdfFile"] = pdf_file
+        if fmt:
+            art["format"] = fmt
+        if custom_html:
+            art["html"] = custom_html
+        elif not is_direct_doc:
+            art["html"] = wrap_article_html(art, body_html)
         final_articles.append(art)
     return final_articles
 
@@ -880,13 +894,35 @@ def build_concerts(
         }
         if isinstance(c.get("details"), list):
             item["details"] = c["details"]
+        if isinstance(c.get("pdfUrl"), str) and c["pdfUrl"].strip():
+            item["pdfUrl"] = c["pdfUrl"].strip()
+        if isinstance(c.get("pdfFile"), str) and c["pdfFile"].strip():
+            item["pdfFile"] = c["pdfFile"].strip()
         if isinstance(c.get("html"), str) and c["html"].strip():
             item["html"] = c["html"]
         out.append(item)
     return out
 
 
-def push_to_kindle(out_path: Path, push_cfg: dict[str, Any]) -> None:
+def _collect_pdf_files(edition: dict[str, Any]) -> list[str]:
+    files: list[str] = []
+    seen: set[str] = set()
+    for tab in edition.get("tabs") or []:
+        if not isinstance(tab, dict):
+            continue
+        for item in tab.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            rel = item.get("pdfFile")
+            if isinstance(rel, str) and rel.strip() and not rel.startswith("/") and ".." not in rel.split("/"):
+                clean = rel.strip()
+                if clean not in seen:
+                    seen.add(clean)
+                    files.append(clean)
+    return files
+
+
+def push_to_kindle(out_path: Path, push_cfg: dict[str, Any], edition: dict[str, Any] | None = None) -> None:
     host = push_cfg.get("ssh_host", "").strip()
     remote_path = push_cfg.get("remote_path", "").strip()
     if not host or not remote_path:
@@ -908,6 +944,31 @@ def push_to_kindle(out_path: Path, push_cfg: dict[str, Any]) -> None:
             timeout=30,
         )
         print(f"[ok] pushed edition to {host}:{remote_path}")
+        if edition:
+            pushed_docs = 0
+            for rel in _collect_pdf_files(edition):
+                local_doc = out_path.parent / rel
+                if not local_doc.is_file():
+                    continue
+                remote_doc = f"{remote_dir}/{rel}"
+                remote_doc_dir = str(Path(remote_doc).parent)
+                subprocess.run(
+                    ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", host, f"mkdir -p '{remote_doc_dir}'"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                subprocess.run(
+                    ["scp", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", str(local_doc), f"{host}:{remote_doc}"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                pushed_docs += 1
+            if pushed_docs:
+                print(f"[ok] pushed {pushed_docs} local PDF/EPUB attachment(s) to {host}:{remote_dir}/")
     except Exception as exc:
         print(f"[info] Kindle push skipped (offline or unreachable): {exc}", file=sys.stderr)
 
@@ -1025,7 +1086,7 @@ def main() -> int:
     )
 
     if not args.no_push and cfg.get("push_ssh"):
-        push_to_kindle(out_path, cfg["push_ssh"])
+        push_to_kindle(out_path, cfg["push_ssh"], edition)
     return 0
 
 

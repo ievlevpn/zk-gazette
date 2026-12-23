@@ -14,6 +14,12 @@ export interface GazetteArticle {
   author?: string;
   date?: string;
   url?: string;
+  /** Optional HTTPS PDF or EPUB URL opened natively via `zk.reader.open({ url, title, save })`. */
+  pdfUrl?: string;
+  /** Optional local PDF or EPUB path inside Gazette's `data/` folder (e.g. "pdfs/paper.pdf"), opened offline via `zk.reader.open({ file, title, save })`. */
+  pdfFile?: string;
+  /** Optional explicit format hint ("html" | "pdf" | "epub"); inferred automatically from `pdfFile`/`pdfUrl`/`url`. */
+  format?: "html" | "pdf" | "epub";
   readTime?: string;
   isNew?: boolean;
   lead?: boolean;
@@ -37,6 +43,10 @@ export interface GazetteListing {
   note?: string;
   isNew?: boolean;
   url?: string;
+  /** Optional HTTPS PDF/EPUB program URL opened natively via `zk.reader.open({ url, title, save })`. */
+  pdfUrl?: string;
+  /** Optional local PDF/EPUB program path inside Gazette's `data/` folder. */
+  pdfFile?: string;
   details?: { label: string; value: string }[];
   /** Optional full HTML program/detail sheet; auto-generated if omitted. */
   html?: string;
@@ -527,6 +537,51 @@ export function widgetLabel(w: GazetteWidget): string {
   }
 }
 
+export type GazetteDocTarget =
+  | { kind: "file"; file: string; format: "pdf" | "epub" }
+  | { kind: "url"; url: string; format: "pdf" | "epub" };
+
+function inferBinaryFormat(pathOrUrl: string, hint?: string): "pdf" | "epub" {
+  if (hint === "epub" || /\.epub(?:[?#]|$)/i.test(pathOrUrl)) return "epub";
+  return "pdf";
+}
+
+function looksDirectDocUrl(url: string): "pdf" | "epub" | null {
+  if (/\.epub(?:[?#]|$)/i.test(url)) return "epub";
+  if (/\.pdf(?:[?#]|$)/i.test(url) || /\/pdf\/[^/?#]+(?:[?#]|$)/i.test(url)) return "pdf";
+  return null;
+}
+
+/** Resolves a PDF/EPUB open target for an article, or null when it should open as HTML. */
+export function articleDocTarget(a: GazetteArticle): GazetteDocTarget | null {
+  const file = typeof a.pdfFile === "string" ? a.pdfFile.trim() : "";
+  if (file) return { kind: "file", file, format: inferBinaryFormat(file, a.format) };
+  const pdfUrl = typeof a.pdfUrl === "string" ? a.pdfUrl.trim() : "";
+  if (pdfUrl) return { kind: "url", url: pdfUrl, format: inferBinaryFormat(pdfUrl, a.format) };
+  if (!a.html?.trim() && typeof a.url === "string" && a.url.trim()) {
+    const u = a.url.trim();
+    if (a.format === "pdf" || a.format === "epub") return { kind: "url", url: u, format: a.format };
+    const inferred = looksDirectDocUrl(u);
+    if (inferred) return { kind: "url", url: u, format: inferred };
+  }
+  return null;
+}
+
+/** Resolves an optional PDF/EPUB open target for a listing (e.g. concert program booklet). */
+export function listingDocTarget(l: GazetteListing): GazetteDocTarget | null {
+  const file = typeof l.pdfFile === "string" ? l.pdfFile.trim() : "";
+  if (file) return { kind: "file", file, format: inferBinaryFormat(file) };
+  const pdfUrl = typeof l.pdfUrl === "string" ? l.pdfUrl.trim() : "";
+  if (pdfUrl) return { kind: "url", url: pdfUrl, format: inferBinaryFormat(pdfUrl) };
+  return null;
+}
+
+/** Badge label ("PDF" | "EPUB") for non-HTML articles, or null for standard HTML reads. */
+export function articleFormatBadge(a: GazetteArticle): "PDF" | "EPUB" | null {
+  const t = articleDocTarget(a);
+  return t ? (t.format === "epub" ? "EPUB" : "PDF") : null;
+}
+
 /** Fallback HTML when an article only provides plain summary/whyNote instead of full HTML. */
 export function articleToHtml(a: GazetteArticle): string {
   if (a.html && a.html.trim()) return a.html;
@@ -692,7 +747,12 @@ export function editionToHtml(ed: GazetteEdition): string {
           `<li><a href="#${anchor}">${escapeHtml(a.title)}</a>${a.readTime ? ` <span class="muted">(${escapeHtml(a.readTime)})</span>` : ""}</li>`,
         );
 
+        const docTarget = articleDocTarget(a);
         const bodyHtml = a.html && a.html.trim() ? extractArticleBodyHtml(a.html, a.title) : "";
+        const pdfHint =
+          docTarget && !bodyHtml
+            ? `<p class="why"><em>${docTarget.format.toUpperCase()} document — open directly from the Front Page or section tab to read the full ${docTarget.format.toUpperCase()}.</em></p>`
+            : "";
         const fallbackBody =
           !bodyHtml && a.summary ? `<p>${escapeHtml(a.summary)}</p>` : "";
         const summaryDeck = bodyHtml && a.summary ? `<p class="deck">${escapeHtml(a.summary)}</p>` : "";
@@ -700,12 +760,13 @@ export function editionToHtml(ed: GazetteEdition): string {
 
         articleParts.push(
           `<article id="${anchor}" class="${i === 0 ? "story story-first" : "story"}">` +
-            `<div class="kicker">${escapeHtml(a.kicker ?? a.source ?? tab.title)}${a.isNew ? " · NEW" : ""}</div>` +
+            `<div class="kicker">${escapeHtml(a.kicker ?? a.source ?? tab.title)}${docTarget ? ` · ${docTarget.format.toUpperCase()}` : ""}${a.isNew ? " · NEW" : ""}</div>` +
             `<h2>${escapeHtml(a.title)}</h2>` +
             (meta ? `<div class="byline">${escapeHtml(meta)}</div>` : "") +
             summaryDeck +
             whyBox +
             (bodyHtml || fallbackBody) +
+            pdfHint +
             `</article>`,
         );
       }
